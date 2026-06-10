@@ -79,15 +79,11 @@ impl Config {
                 file_config.as_ref().and_then(|c| c.nut_host.as_deref()),
             )
             .unwrap_or_else(|_| default_nut_host()),
-            poll_interval_secs: get_config_value(
-                "POLL_INTERVAL_SECS",
-                file_config
-                    .as_ref()
-                    .and_then(|c| c.poll_interval_secs.as_deref()),
-            )
-            .ok()
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or_else(default_poll_interval_secs),
+            poll_interval_secs: env::var("POLL_INTERVAL_SECS")
+                .ok()
+                .and_then(|s| s.parse::<u64>().ok())
+                .or_else(|| file_config.as_ref().and_then(|c| c.poll_interval_secs))
+                .unwrap_or_else(default_poll_interval_secs),
         })
     }
 }
@@ -148,7 +144,7 @@ struct FileConfig {
     telegram_chat_id: Option<String>,
     ups_name: Option<String>,
     nut_host: Option<String>,
-    poll_interval_secs: Option<String>,
+    poll_interval_secs: Option<u64>,
 }
 
 /// Parse a Telegram chat identifier from environment input.
