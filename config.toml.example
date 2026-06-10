@@ -1,0 +1,21 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# nutup — Sample configuration file
+# ──────────────────────────────────────────────────────────────────────────────
+# Copy this file to `config.toml` and fill in your values.
+# Environment variables always take precedence over file values.
+# ──────────────────────────────────────────────────────────────────────────────
+
+# Telegram bot token from @BotFather
+telegram_bot_token = "123456789:ABCdefGhIjKlMnOpQrStUvWxYz"
+
+# Target Telegram chat ID (numeric or @channelname)
+telegram_chat_id = "-1001234567890"
+
+# UPS device name as registered in NUT
+ups_name = "karch"
+
+# NUT server host:port (optional — defaults to 127.0.0.1:3493)
+# nut_host = "127.0.0.1:3493"
+
+# UPS status polling interval in seconds (optional — defaults to 5)
+# poll_interval_secs = 5

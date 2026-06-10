@@ -1,18 +1,31 @@
 //! nutup — A background daemon that monitors a local NUT UPS instance
 //! and dispatches Telegram notifications when power state transitions occur.
 //!
-//! # Required Environment Variables
+//! # Configuration
+//!
+//! Configuration can be provided via:
+//! 1. Environment variables (highest priority)
+//! 2. TOML config file (default: `config.toml`)
+//! 3. Command line argument `--config <path>` to specify config file location
+//!
+//! ## Environment Variables
 //! - `TELEGRAM_BOT_TOKEN` — Bot token from @BotFather
 //! - `TELEGRAM_CHAT_ID`   — Target chat ID (numeric or `@channelname`)
 //! - `UPS_NAME`           — UPS device name as registered in NUT (e.g. `karch`)
+//! - `NUT_HOST`           — NUT server host:port (default: 127.0.0.1:3493)
 //!
-//! # Optional Environment Variables
-//! - `NUT_HOST`           — NUT server host:port (default: `127.0.0.1:3493`)
+//! ## Config File Example (config.toml)
+//! ```toml
+//! telegram_bot_token = "123456789:ABCdefGhIjKlMnOpQrStUvWxYz"
+//! telegram_chat_id = "-1001234567890"
+//! ups_name = "karch"
+//! nut_host = "127.0.0.1:3493"
+//! ```
 
-use std::env;
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
+use clap::Parser;
 use log::{error, info};
 use rups::ConfigBuilder;
 use rups::tokio::Connection;
@@ -21,8 +34,7 @@ use teloxide_core::types::{ParseMode, Recipient};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::sleep;
 
-/// Polling interval in seconds.
-const POLL_INTERVAL: u64 = 5;
+mod config;
 
 // ── Power-state helpers ──────────────────────────────────────────────────────
 
@@ -177,10 +189,10 @@ async fn notify_initial_status(
 
 // ── NUT connection helpers ───────────────────────────────────────────────────
 
-/// Build a [`Config`] from the environment variables.
+/// Build a [`Config`] from the provided NUT host string.
 /// Returns both the config and the resolved `host:port` string for logging.
-fn build_nut_config() -> Result<(rups::Config, String)> {
-    let host = env::var("NUT_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+fn build_nut_config(nut_host: &str) -> Result<(rups::Config, String)> {
+    let host = nut_host.to_string();
     let port: u16 = 3493;
 
     // Parse host:port — if the user only provided a hostname, append the default port.
@@ -190,7 +202,7 @@ fn build_nut_config() -> Result<(rups::Config, String)> {
         let p = parts
             .next()
             .and_then(|s| s.parse::<u16>().ok())
-            .ok_or_else(|| anyhow!("NUT_HOST has an invalid port: {host}"))?;
+            .ok_or_else(|| anyhow::anyhow!("NUT_HOST has an invalid port: {host}"))?;
         (h.to_string(), p)
     } else {
         (host, port)
@@ -200,7 +212,7 @@ fn build_nut_config() -> Result<(rups::Config, String)> {
         .with_host(
             (host.clone(), port)
                 .try_into()
-                .map_err(|e| anyhow!("Invalid NUT host: {e}"))?,
+                .map_err(|e| anyhow::anyhow!("Invalid NUT host: {e}"))?,
         )
         .with_debug(false)
         .build();
@@ -214,7 +226,7 @@ async fn connect_nut(config: &rups::Config) -> Result<Connection> {
     Connection::new(config)
         .await
         .context("Failed to connect to NUT server")
-        .map_err(|e| anyhow!(e))
+        .map_err(|e| anyhow::anyhow!(e))
 }
 
 /// Fetch the `ups.status` variable for the given UPS device.
@@ -226,42 +238,13 @@ async fn fetch_ups_status(conn: &mut Connection, ups_name: &str) -> Result<Strin
     Ok(var.value())
 }
 
-// ── Chat ID parser ───────────────────────────────────────────────────────────
-
-/// Parse a Telegram chat identifier from environment input.
-///
-/// Supports:
-/// - Numeric IDs (e.g. `123456789`)
-/// - Username-style channel IDs (e.g. `@mychannel`)
-fn parse_chat_id(input: &str) -> Result<Recipient> {
-    let input = input.trim();
-
-    if input.is_empty() {
-        return Err(anyhow!("TELEGRAM_CHAT_ID must not be empty"));
-    }
-
-    // Try to parse as a numeric ID first
-    if let Ok(id) = input.parse::<i64>() {
-        return Ok(Recipient::Id(teloxide_core::types::ChatId(id)));
-    }
-
-    // Username-style channel IDs must start with '@' and have at least one
-    // character after it (e.g. @mychannel, but not just @).
-    if let Some(username) = input.strip_prefix('@')
-        && !username.is_empty()
-    {
-        return Ok(Recipient::ChannelUsername(input.to_string()));
-    }
-
-    Err(anyhow!(
-        "TELEGRAM_CHAT_ID must be a numeric ID or a channel username starting with '@': {input}"
-    ))
-}
-
 // ── Main daemon loop ─────────────────────────────────────────────────────────
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // ── Parse CLI arguments ──────────────────────────────────────────────
+    let cli = config::Cli::parse();
+
     // ── Initialise logging with timestamps ──────────────────────────────
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
         .format(|buf, record| {
@@ -278,41 +261,38 @@ async fn main() -> Result<()> {
         })
         .init();
 
-    // ── Load required configuration ──────────────────────────────────────
-    let telegram_bot_token =
-        env::var("TELEGRAM_BOT_TOKEN").context("TELEGRAM_BOT_TOKEN is required")?;
-    let telegram_chat_id = env::var("TELEGRAM_CHAT_ID").context("TELEGRAM_CHAT_ID is required")?;
-    let ups_name = env::var("UPS_NAME").context("UPS_NAME is required")?;
+    // ── Load configuration (env vars > config file > defaults) ───────────
+    let app_config = config::Config::load(&cli)?;
 
-    let chat_id: Recipient = parse_chat_id(&telegram_chat_id)
+    let chat_id: Recipient = config::parse_chat_id(&app_config.telegram_chat_id)
         .context("TELEGRAM_CHAT_ID must be a valid integer or @channelname")?;
 
-    let (config, nut_addr) = build_nut_config()?;
-    let bot = Bot::new(&telegram_bot_token);
+    let (nut_config, nut_addr) = build_nut_config(&app_config.nut_host)?;
+    let bot = Bot::new(&app_config.telegram_bot_token);
 
-    info!("nutup starting — UPS: {ups_name}, NUT: {nut_addr}");
+    info!("nutup starting — UPS: {}, NUT: {}", app_config.ups_name, nut_addr);
     info!("Target Telegram chat: {}", chat_id);
 
     // ── Establish initial NUT connection & baseline ──────────────────────
-    let mut conn = connect_nut(&config)
+    let mut conn = connect_nut(&nut_config)
         .await
         .context("Initial NUT connection failed")?;
 
-    let initial_status = fetch_ups_status(&mut conn, &ups_name)
+    let initial_status = fetch_ups_status(&mut conn, &app_config.ups_name)
         .await
         .context("Failed to read initial ups.status")?;
 
     let mut prev_state = PowerState::from_status(&initial_status);
     info!(
         "Baseline state: UPS '{}' → ups.status = '{}' → {:?}",
-        ups_name, initial_status, prev_state
+        app_config.ups_name, initial_status, prev_state
     );
 
     // Send an initial status report so the channel has a reference point.
     if let Err(e) = notify_initial_status(
         &bot,
         chat_id.clone(),
-        &ups_name,
+        &app_config.ups_name,
         &initial_status,
         prev_state,
     )
@@ -340,20 +320,20 @@ async fn main() -> Result<()> {
             }
 
             // Poll the UPS.
-            _ = sleep(Duration::from_secs(POLL_INTERVAL)) => {
+            _ = sleep(Duration::from_secs(app_config.poll_interval_secs)) => {
                 // Try to read the current status. If the connection is dead, attempt
                 // to reconnect before proceeding.
-                let status = match fetch_ups_status(&mut conn, &ups_name).await {
+                let status = match fetch_ups_status(&mut conn, &app_config.ups_name).await {
                     Ok(s) => s,
                     Err(e) => {
                         error!("Connection error reading ups.status: {e}");
                         // Attempt to re-establish the connection.
-                        match connect_nut(&config).await {
+                        match connect_nut(&nut_config).await {
                             Ok(new_conn) => {
                                 conn = new_conn;
                                 info!("Reconnected to NUT server successfully.");
                                 // Read initial status after reconnection.
-                                match fetch_ups_status(&mut conn, &ups_name).await {
+                                match fetch_ups_status(&mut conn, &app_config.ups_name).await {
                                     Ok(s) => s,
                                     Err(e2) => {
                                         error!("Failed to read ups.status after reconnect: {e2}");
@@ -374,21 +354,21 @@ async fn main() -> Result<()> {
                 // Log every poll for observability.
                 info!(
                     "Poll: UPS '{}' status = '{}' → {:?}",
-                    ups_name, status, current_state
+                    app_config.ups_name, status, current_state
                 );
 
                 // Detect state transitions and dispatch alerts.
                 match (prev_state, current_state) {
                     (PowerState::Mains, PowerState::Battery) => {
                         info!("⚡ Transition: Mains → Battery — dispatching alert");
-                        if let Err(e) = notify_power_lost(&bot, chat_id.clone(), &ups_name, &status).await {
+                        if let Err(e) = notify_power_lost(&bot, chat_id.clone(), &app_config.ups_name, &status).await {
                             error!("Failed to send power-lost notification: {e}");
                         }
                     }
                     (PowerState::Battery, PowerState::Mains) => {
                         info!("✅ Transition: Battery → Mains — dispatching alert");
                         if let Err(e) =
-                            notify_power_restored(&bot, chat_id.clone(), &ups_name, &status).await
+                            notify_power_restored(&bot, chat_id.clone(), &app_config.ups_name, &status).await
                         {
                             error!("Failed to send power-restored notification: {e}");
                         }
@@ -502,73 +482,5 @@ mod tests {
     fn test_from_status_unknown_prefix() {
         assert_eq!(PowerState::from_status("CHRG"), PowerState::Unknown);
         assert_eq!(PowerState::from_status("DISCHRG"), PowerState::Unknown);
-    }
-
-    // ── parse_chat_id tests ────────────────────────────────────────────
-
-    #[test]
-    fn test_parse_chat_id_numeric_positive() {
-        let result = parse_chat_id("123456789");
-        assert!(result.is_ok());
-        match result.unwrap() {
-            Recipient::Id(chat_id) => assert_eq!(chat_id.0, 123456789),
-            _ => panic!("Expected Recipient::Id"),
-        }
-    }
-
-    #[test]
-    fn test_parse_chat_id_numeric_negative() {
-        let result = parse_chat_id("-1001234567890");
-        assert!(result.is_ok());
-        match result.unwrap() {
-            Recipient::Id(chat_id) => assert_eq!(chat_id.0, -1001234567890),
-            _ => panic!("Expected Recipient::Id"),
-        }
-    }
-
-    #[test]
-    fn test_parse_chat_id_channel_username() {
-        let result = parse_chat_id("@mychannel");
-        assert!(result.is_ok());
-        match result.unwrap() {
-            Recipient::ChannelUsername(name) => assert_eq!(name, "@mychannel"),
-            _ => panic!("Expected Recipient::ChannelUsername"),
-        }
-    }
-
-    #[test]
-    fn test_parse_chat_id_empty_string() {
-        let result = parse_chat_id("");
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_parse_chat_id_whitespace_only() {
-        let result = parse_chat_id("   ");
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_parse_chat_id_bare_at() {
-        let result = parse_chat_id("@");
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_parse_chat_id_invalid_non_numeric_non_username() {
-        let result = parse_chat_id("invalid");
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_parse_chat_id_leading_whitespace_stripped() {
-        let result = parse_chat_id("  123456 ");
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn test_parse_chat_id_at_with_whitespace() {
-        let result = parse_chat_id("  @mychannel  ");
-        assert!(result.is_ok());
     }
 }

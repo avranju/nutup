@@ -31,3 +31,10 @@ anyhow = "1"
 
 # Timestamps for logging
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+# CLI argument parsing
+clap = { version = "4", features = ["derive"] }
+
+# TOML config file support
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"

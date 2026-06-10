@@ -4,7 +4,7 @@ A production-ready Rust daemon that monitors a local [Network UPS Tools (NUT)](h
 
 ## Features
 
-- **Real-time monitoring** — Polls `ups.status` every 5 seconds via the local `upsd` daemon
+- **Real-time monitoring** — Polls `ups.status` every 5 seconds (configurable) via the local `upsd` daemon
 - **State-aware alerts** — Sends distinct notifications only on power state transitions:
   - 🚨 **Power Lost**: Mains → Battery
   - ✅ **Power Restored**: Battery → Mains
@@ -33,6 +33,80 @@ A production-ready Rust daemon that monitors a local [Network UPS Tools (NUT)](h
 - Linux system with `nut-server` installed and a UPS configured
 - Rust toolchain (edition 2024, stable)
 - A Telegram bot (created via @BotFather)
+- (Optional) A TOML config file for persistent settings
+
+## Configuration
+
+nutup supports two configuration methods:
+
+1. **Environment variables** — Highest priority, ideal for systemd/CI
+2. **TOML config file** — Persistent settings, ideal for local development
+
+Environment variables always take precedence over config file values.
+
+### Config File (Recommended for local use)
+
+Copy `config.toml.example` to `config.toml` and edit:
+
+```bash
+cp config.toml.example config.toml
+```
+
+Edit `config.toml`:
+
+```toml
+# Required
+telegram_bot_token = "123456789:ABCdefGhIjKlMnOpQrStUvWxYz"
+telegram_chat_id = "-1001234567890"
+ups_name = "karch"
+
+# Optional (with defaults)
+nut_host = "127.0.0.1:3493"
+poll_interval_secs = 5
+```
+
+Specify a custom config path via CLI:
+
+```bash
+./nutup --config /path/to/config.toml
+```
+
+### Environment Variables (Recommended for systemd)
+
+Create `/etc/default/nutup`:
+
+```ini
+TELEGRAM_BOT_TOKEN=123456789:ABCdefGhIjKlMnOpQrStUvWxYz
+TELEGRAM_CHAT_ID=-1001234567890
+UPS_NAME=karch
+NUT_HOST=127.0.0.1:3493
+POLL_INTERVAL_SECS=5
+```
+
+### Configuration Options
+
+#### Required
+
+| Option | Env Var | Config Key | Description |
+|---|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | `TELEGRAM_BOT_TOKEN` | `telegram_bot_token` | Bot token from @BotFather |
+| `TELEGRAM_CHAT_ID` | `TELEGRAM_CHAT_ID` | `telegram_chat_id` | Target chat ID (numeric or `@channelname`) |
+| `UPS_NAME` | `UPS_NAME` | `ups_name` | UPS device name as registered in NUT |
+
+#### Optional
+
+| Option | Env Var | Config Key | Default | Description |
+|---|---|---|---|---|
+| `NUT_HOST` | `NUT_HOST` | `nut_host` | `127.0.0.1:3493` | NUT server host:port |
+| `POLL_INTERVAL_SECS` | `POLL_INTERVAL_SECS` | `poll_interval_secs` | `5` | Polling interval in seconds |
+
+### Priority
+
+When the same option is set in both places, environment variables take precedence:
+
+```
+Environment Variables > Config File > Defaults
+```
 
 ## Installation
 
@@ -49,7 +123,11 @@ sudo cp target/release/nutup /usr/local/bin/nutup
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin nutup
 ```
 
-### 3. Configure environment variables
+### 3. Configure the daemon
+
+Choose one of these methods:
+
+**Option A: Environment variables** (recommended for systemd)
 
 Create `/etc/default/nutup`:
 
@@ -58,6 +136,7 @@ TELEGRAM_BOT_TOKEN=123456789:ABCdefGhIjKlMnOpQrStUvWxYz
 TELEGRAM_CHAT_ID=-1001234567890
 UPS_NAME=karch
 NUT_HOST=127.0.0.1:3493       # optional — defaults to 127.0.0.1:3493
+POLL_INTERVAL_SECS=5          # optional — defaults to 5
 ```
 
 Secure the file:
@@ -65,6 +144,21 @@ Secure the file:
 ```bash
 sudo chmod 600 /etc/default/nutup
 sudo chown root:root /etc/default/nutup
+```
+
+**Option B: Config file** (recommended for local development)
+
+Copy and edit the example config:
+
+```bash
+cp config.toml.example config.toml
+# Edit config.toml with your values
+```
+
+Run with custom config path:
+
+```bash
+./nutup --config /path/to/config.toml
 ```
 
 ### 4. Install the systemd service
@@ -81,23 +175,6 @@ sudo systemctl enable --now nutup
 sudo systemctl status nutup
 sudo journalctl -u nutup --follow
 ```
-
-## Configuration
-
-### Required Environment Variables
-
-| Variable | Description | Example |
-|---|---|---|
-| `TELEGRAM_BOT_TOKEN` | Bot token from @BotFather | `123456789:ABCdefGhIjKlMnOpQrStUvWxYz` |
-| `TELEGRAM_CHAT_ID` | Target chat ID (numeric or `@channelname`) | `-1001234567890` or `@mychannel` |
-| `UPS_NAME` | UPS device name as registered in NUT | `karch` |
-
-### Optional Environment Variables
-
-| Variable | Description | Default |
-|---|---|---|
-| `NUT_HOST` | NUT server host:port | `127.0.0.1:3493` |
-| `RUST_LOG` | Log level (`info`, `debug`, `warn`, `error`) | `info` |
 
 ## Telegram Messages
 
@@ -157,8 +234,16 @@ cargo clippy
 
 ### Run locally (for debugging)
 
+**Using environment variables:**
+
 ```bash
 TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... UPS_NAME=karch cargo run
+```
+
+**Using config file:**
+
+```bash
+cargo run -- --config config.toml
 ```
 
 ### Project Structure
@@ -168,10 +253,13 @@ nutup/
 ├── Cargo.toml              # Dependencies and build config
 ├── Cargo.lock              # Reproducible builds
 ├── README.md               # This file
+├── config.toml.example     # Sample configuration file
+├── LICENSE
 ├── .gitignore
 ├── nutup.service           # systemd unit file
 └── src/
-    └── main.rs             # Daemon implementation + unit tests
+    ├── main.rs             # Daemon implementation + unit tests
+    └── config.rs           # Configuration loading logic
 ```
 
 ## License
