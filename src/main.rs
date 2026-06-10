@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use log::{error, info};
+use log::{error, info, warn};
 use rups::ConfigBuilder;
 use rups::tokio::Connection;
 use teloxide::prelude::*;
@@ -39,7 +39,8 @@ mod config;
 // ── Power-state helpers ──────────────────────────────────────────────────────
 
 /// Represents the current power state of the UPS as indicated by `ups.status`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Represents the current power state of the UPS as indicated by `ups.status`.
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum PowerState {
     /// Mains power is present and the UPS is not on battery.
     Mains,
@@ -47,7 +48,8 @@ enum PowerState {
     Battery,
     /// The state is indeterminate (e.g. `TRIL` = on trickle charge,
     /// or other unrecognised multi-character statuses).
-    Unknown,
+    /// Contains the raw status string for logging/debugging.
+    Unknown(String),
 }
 
 impl PowerState {
@@ -65,7 +67,7 @@ impl PowerState {
         } else if status.starts_with("OB") {
             Self::Battery
         } else {
-            Self::Unknown
+            Self::Unknown(status.to_string())
         }
     }
 }
@@ -149,7 +151,7 @@ async fn notify_initial_status(
     chat_id: Recipient,
     ups_name: &str,
     status: &str,
-    state: PowerState,
+    state: &PowerState,
 ) -> Result<()> {
     let ups_name_escaped = escape_markdown_v2(ups_name);
     let status_escaped = escape_markdown_v2(status);
@@ -163,9 +165,12 @@ async fn notify_initial_status(
             "🔋",
             escape_markdown_v2("UPS is running on battery. Check power supply."),
         ),
-        PowerState::Unknown => (
+        PowerState::Unknown(raw_status) => (
             "❓",
-            escape_markdown_v2("Status is indeterminate. Manual check recommended."),
+            escape_markdown_v2(&format!(
+                "Status is indeterminate (raw: {}). Manual check recommended.",
+                raw_status
+            )),
         ),
     };
 
@@ -176,13 +181,20 @@ async fn notify_initial_status(
          Status: `{}`\n\
          {}",
         escape_markdown_v2("Daemon started. Current UPS state:"),
-        ups_name_escaped, status_escaped, description,
+        ups_name_escaped,
+        status_escaped,
+        description,
     );
 
     bot.send_message(chat_id.clone(), text)
         .parse_mode(ParseMode::MarkdownV2)
         .await
-        .with_context(|| format!("Failed to send initial status notification to {:?}", chat_id))?;
+        .with_context(|| {
+            format!(
+                "Failed to send initial status notification to {:?}",
+                chat_id
+            )
+        })?;
 
     Ok(())
 }
@@ -270,7 +282,10 @@ async fn main() -> Result<()> {
     let (nut_config, nut_addr) = build_nut_config(&app_config.nut_host)?;
     let bot = Bot::new(&app_config.telegram_bot_token);
 
-    info!("nutup starting — UPS: {}, NUT: {}", app_config.ups_name, nut_addr);
+    info!(
+        "nutup starting — UPS: {}, NUT: {}",
+        app_config.ups_name, nut_addr
+    );
     info!("Target Telegram chat: {}", chat_id);
 
     // ── Establish initial NUT connection & baseline ──────────────────────
@@ -294,7 +309,7 @@ async fn main() -> Result<()> {
         chat_id.clone(),
         &app_config.ups_name,
         &initial_status,
-        prev_state,
+        &prev_state,
     )
     .await
     {
@@ -351,6 +366,14 @@ async fn main() -> Result<()> {
 
                 let current_state = PowerState::from_status(&status);
 
+                // Log Unknown states with the raw status for debugging.
+                if let PowerState::Unknown(ref raw) = current_state {
+                    warn!(
+                        "Unknown UPS status '{}' for UPS '{}' — raw value: {}",
+                        status, app_config.ups_name, raw
+                    );
+                }
+
                 // Log every poll for observability.
                 info!(
                     "Poll: UPS '{}' status = '{}' → {:?}",
@@ -358,7 +381,7 @@ async fn main() -> Result<()> {
                 );
 
                 // Detect state transitions and dispatch alerts.
-                match (prev_state, current_state) {
+                match (prev_state, current_state.clone()) {
                     (PowerState::Mains, PowerState::Battery) => {
                         info!("⚡ Transition: Mains → Battery — dispatching alert");
                         if let Err(e) = notify_power_lost(&bot, chat_id.clone(), &app_config.ups_name, &status).await {
@@ -475,12 +498,21 @@ mod tests {
     #[test]
     fn test_from_status_tril() {
         // Trickle charge — unknown
-        assert_eq!(PowerState::from_status("TRIL"), PowerState::Unknown);
+        assert_eq!(
+            PowerState::from_status("TRIL"),
+            PowerState::Unknown("TRIL".to_string())
+        );
     }
 
     #[test]
     fn test_from_status_unknown_prefix() {
-        assert_eq!(PowerState::from_status("CHRG"), PowerState::Unknown);
-        assert_eq!(PowerState::from_status("DISCHRG"), PowerState::Unknown);
+        assert_eq!(
+            PowerState::from_status("CHRG"),
+            PowerState::Unknown("CHRG".to_string())
+        );
+        assert_eq!(
+            PowerState::from_status("DISCHRG"),
+            PowerState::Unknown("DISCHRG".to_string())
+        );
     }
 }

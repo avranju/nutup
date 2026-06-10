@@ -13,7 +13,11 @@ use teloxide_core::types::Recipient;
 
 /// CLI arguments for nutup.
 #[derive(Parser, Debug)]
-#[command(name = "nutup", version, about = "NUT power monitor with Telegram alerts")]
+#[command(
+    name = "nutup",
+    version,
+    about = "NUT power monitor with Telegram alerts"
+)]
 pub struct Cli {
     /// Path to the configuration file (TOML format).
     /// If not provided, defaults to `config.toml` in the current directory.
@@ -53,12 +57,16 @@ impl Config {
         Ok(Config {
             telegram_bot_token: get_config_value(
                 "TELEGRAM_BOT_TOKEN",
-                file_config.as_ref().and_then(|c| c.telegram_bot_token.as_deref()),
+                file_config
+                    .as_ref()
+                    .and_then(|c| c.telegram_bot_token.as_deref()),
             )
             .context("TELEGRAM_BOT_TOKEN is required (set via env var or config file)")?,
             telegram_chat_id: get_config_value(
                 "TELEGRAM_CHAT_ID",
-                file_config.as_ref().and_then(|c| c.telegram_chat_id.as_deref()),
+                file_config
+                    .as_ref()
+                    .and_then(|c| c.telegram_chat_id.as_deref()),
             )
             .context("TELEGRAM_CHAT_ID is required (set via env var or config file)")?,
             ups_name: get_config_value(
@@ -73,7 +81,9 @@ impl Config {
             .unwrap_or_else(|_| default_nut_host()),
             poll_interval_secs: get_config_value(
                 "POLL_INTERVAL_SECS",
-                file_config.as_ref().and_then(|c| c.poll_interval_secs.as_deref()),
+                file_config
+                    .as_ref()
+                    .and_then(|c| c.poll_interval_secs.as_deref()),
             )
             .ok()
             .and_then(|s| s.parse::<u64>().ok())
