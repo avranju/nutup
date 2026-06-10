@@ -1,0 +1,30 @@
+[package]
+name = "nutup"
+version = "0.1.0"
+edition = "2024"
+description = "Background daemon that monitors a NUT UPS and dispatches Telegram alerts on power state transitions"
+authors = ["Nutup Authors"]
+license = "MIT"
+repository = "https://github.com/avranju/nutup"
+
+[[bin]]
+name = "nutup"
+path = "src/main.rs"
+
+[dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# NUT client library (async with tokio)
+rups = { version = "0.6", features = ["async", "async-rt"] }
+
+# Telegram bot framework
+teloxide = { version = "0.17", features = ["macros"] }
+teloxide-core = "0.13"
+
+# Logging
+log = "0.4"
+env_logger = { version = "0.11", default-features = false }
+
+# Error handling
+anyhow = "1"

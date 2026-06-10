@@ -1,0 +1,53 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# nutup.service — systemd unit for the NUT power-monitor daemon
+#
+# Install:
+#   sudo cp nutup.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now nutup
+#
+# Configure environment (edit /etc/default/nutup or use
+# systemctl edit nutup --full):
+#   TELEGRAM_BOT_TOKEN=123456789:ABCdefGhIjKlMnOpQrStUvWxYz
+#   TELEGRAM_CHAT_ID=-1001234567890   # or @yourchannel
+#   UPS_NAME=karch
+#   NUT_HOST=127.0.0.1:3493          # optional — defaults to 127.0.0.1:3493
+# ──────────────────────────────────────────────────────────────────────────────
+
+[Unit]
+Description=NUT Power-State Monitor & Telegram Notifier
+Documentation=man:nutup(1)
+After=network-online.target nut-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nutup
+Group=nutup
+DynamicUser=true
+
+# Environment — either set here or via /etc/default/nutup
+EnvironmentFile=-/etc/default/nutup
+
+ExecStart=/usr/local/bin/nutup
+ExecReload=/bin/kill -HUP $MAINPID
+
+Restart=on-failure
+RestartSec=10
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=nutup
+
+[Install]
+WantedBy=multi-user.target
