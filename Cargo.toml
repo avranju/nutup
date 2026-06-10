@@ -28,3 +28,6 @@ env_logger = { version = "0.11", default-features = false }
 
 # Error handling
 anyhow = "1"
+
+# Timestamps for logging
+chrono = { version = "0.4", default-features = false, features = ["clock"] }

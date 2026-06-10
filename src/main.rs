@@ -13,7 +13,7 @@ use std::env;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
-use log::{error, info, warn};
+use log::{error, info};
 use rups::ConfigBuilder;
 use rups::tokio::Connection;
 use teloxide::prelude::*;
@@ -89,8 +89,10 @@ async fn notify_power_lost(
         "🚨 *Power Lost*\n\n\
          UPS: `{ups_name_escaped}`\n\
          Status: `{status_escaped}`\n\
-         The UPS is now running on battery.\n\
-         ⚡ Check your systems!",
+         {}\n\
+         ⚡ {}",
+        escape_markdown_v2("The UPS is now running on battery."),
+        escape_markdown_v2("Check your systems!"),
     );
 
     bot.send_message(chat_id, text)
@@ -115,8 +117,10 @@ async fn notify_power_restored(
         "✅ *Power Restored*\n\n\
          UPS: `{ups_name_escaped}`\n\
          Status: `{status_escaped}`\n\
-         Mains power has been restored.\n\
-         The UPS is back on line.",
+         {}\n\
+         {}",
+        escape_markdown_v2("Mains power has been restored."),
+        escape_markdown_v2("The UPS is back on line."),
     );
 
     bot.send_message(chat_id, text)
@@ -139,23 +143,34 @@ async fn notify_initial_status(
     let status_escaped = escape_markdown_v2(status);
 
     let (icon, description) = match state {
-        PowerState::Mains => ("🟢", "Mains power is present — UPS is on line."),
-        PowerState::Battery => ("🔋", "UPS is running on battery — check power supply."),
-        PowerState::Unknown => ("❓", "Status is indeterminate — manual check recommended."),
+        PowerState::Mains => (
+            "🟢",
+            escape_markdown_v2("Mains power is present. UPS is on line."),
+        ),
+        PowerState::Battery => (
+            "🔋",
+            escape_markdown_v2("UPS is running on battery. Check power supply."),
+        ),
+        PowerState::Unknown => (
+            "❓",
+            escape_markdown_v2("Status is indeterminate. Manual check recommended."),
+        ),
     };
 
     let text = format!(
         "{icon} *Initial Status Report*\n\n\
-         Daemon started. Current UPS state:\n\
-         UPS: `{ups_name_escaped}`\n\
-         Status: `{status_escaped}`\n\
-         {description}",
+         {}\n\
+         UPS: `{}`\n\
+         Status: `{}`\n\
+         {}",
+        escape_markdown_v2("Daemon started. Current UPS state:"),
+        ups_name_escaped, status_escaped, description,
     );
 
-    bot.send_message(chat_id, text)
+    bot.send_message(chat_id.clone(), text)
         .parse_mode(ParseMode::MarkdownV2)
         .await
-        .context("Failed to send initial status notification")?;
+        .with_context(|| format!("Failed to send initial status notification to {:?}", chat_id))?;
 
     Ok(())
 }
@@ -247,8 +262,21 @@ fn parse_chat_id(input: &str) -> Result<Recipient> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    // ── Initialise logging ───────────────────────────────────────────────
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    // ── Initialise logging with timestamps ──────────────────────────────
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
+        .format(|buf, record| {
+            use std::io::Write;
+            let timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+            writeln!(
+                buf,
+                "[{}] {} {}: {}",
+                timestamp,
+                record.level(),
+                record.target(),
+                record.args()
+            )
+        })
+        .init();
 
     // ── Load required configuration ──────────────────────────────────────
     let telegram_bot_token =
@@ -290,7 +318,7 @@ async fn main() -> Result<()> {
     )
     .await
     {
-        warn!("Could not send initial status report: {e}");
+        error!("Could not send initial status report: {e:?}");
     }
 
     // ── Polling loop with graceful shutdown ──────────────────────────────
