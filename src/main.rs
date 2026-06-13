@@ -94,13 +94,16 @@ async fn notify_power_lost(
     bot: &Bot,
     chat_id: Recipient,
     ups_name: &str,
+    host_name: &str,
     status: &str,
 ) -> Result<()> {
     let ups_name_escaped = escape_markdown_v2(ups_name);
+    let host_name_escaped = escape_markdown_v2(host_name);
     let status_escaped = escape_markdown_v2(status);
 
     let text = format!(
         "🚨 *Power Lost*\n\n\
+         Host: `{host_name_escaped}`\n\
          UPS: `{ups_name_escaped}`\n\
          Status: `{status_escaped}`\n\
          {}\n\
@@ -122,13 +125,16 @@ async fn notify_power_restored(
     bot: &Bot,
     chat_id: Recipient,
     ups_name: &str,
+    host_name: &str,
     status: &str,
 ) -> Result<()> {
     let ups_name_escaped = escape_markdown_v2(ups_name);
+    let host_name_escaped = escape_markdown_v2(host_name);
     let status_escaped = escape_markdown_v2(status);
 
     let text = format!(
         "✅ *Power Restored*\n\n\
+         Host: `{host_name_escaped}`\n\
          UPS: `{ups_name_escaped}`\n\
          Status: `{status_escaped}`\n\
          {}\n\
@@ -150,10 +156,12 @@ async fn notify_initial_status(
     bot: &Bot,
     chat_id: Recipient,
     ups_name: &str,
+    host_name: &str,
     status: &str,
     state: &PowerState,
 ) -> Result<()> {
     let ups_name_escaped = escape_markdown_v2(ups_name);
+    let host_name_escaped = escape_markdown_v2(host_name);
     let status_escaped = escape_markdown_v2(status);
 
     let (icon, description) = match state {
@@ -177,10 +185,12 @@ async fn notify_initial_status(
     let text = format!(
         "{icon} *Initial Status Report*\n\n\
          {}\n\
+         Host: `{}`\n\
          UPS: `{}`\n\
          Status: `{}`\n\
          {}",
         escape_markdown_v2("Daemon started. Current UPS state:"),
+        host_name_escaped,
         ups_name_escaped,
         status_escaped,
         description,
@@ -308,6 +318,7 @@ async fn main() -> Result<()> {
         &bot,
         chat_id.clone(),
         &app_config.ups_name,
+        &app_config.host_name,
         &initial_status,
         &prev_state,
     )
@@ -384,14 +395,14 @@ async fn main() -> Result<()> {
                 match (prev_state, current_state.clone()) {
                     (PowerState::Mains, PowerState::Battery) => {
                         info!("⚡ Transition: Mains → Battery — dispatching alert");
-                        if let Err(e) = notify_power_lost(&bot, chat_id.clone(), &app_config.ups_name, &status).await {
+                        if let Err(e) = notify_power_lost(&bot, chat_id.clone(), &app_config.ups_name, &app_config.host_name, &status).await {
                             error!("Failed to send power-lost notification: {e}");
                         }
                     }
                     (PowerState::Battery, PowerState::Mains) => {
                         info!("✅ Transition: Battery → Mains — dispatching alert");
                         if let Err(e) =
-                            notify_power_restored(&bot, chat_id.clone(), &app_config.ups_name, &status).await
+                            notify_power_restored(&bot, chat_id.clone(), &app_config.ups_name, &app_config.host_name, &status).await
                         {
                             error!("Failed to send power-restored notification: {e}");
                         }

@@ -14,6 +14,10 @@ telegram_chat_id = "-1001234567890"
 # UPS device name as registered in NUT
 ups_name = "karch"
 
+# Hostname identifier for distinguishing between multiple machines.
+# If set, included in all Telegram notifications.
+# host_name = "office-pc"
+
 # NUT server host:port (optional — defaults to 127.0.0.1:3493)
 # nut_host = "127.0.0.1:3493"
 

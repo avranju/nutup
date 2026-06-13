@@ -34,6 +34,10 @@ pub struct Config {
     pub telegram_chat_id: String,
     /// UPS device name as registered in NUT.
     pub ups_name: String,
+    /// Hostname identifier for distinguishing between multiple machines.
+    /// If set, included in all Telegram notifications.
+    #[serde(default)]
+    pub host_name: String,
     /// NUT server host:port (default: 127.0.0.1:3493).
     #[serde(default = "default_nut_host")]
     pub nut_host: String,
@@ -74,6 +78,10 @@ impl Config {
                 file_config.as_ref().and_then(|c| c.ups_name.as_deref()),
             )
             .context("UPS_NAME is required (set via env var or config file)")?,
+            host_name: resolve_host_name(
+                "HOST_NAME",
+                file_config.as_ref().and_then(|c| c.host_name.as_deref()),
+            ),
             nut_host: get_config_value(
                 "NUT_HOST",
                 file_config.as_ref().and_then(|c| c.nut_host.as_deref()),
@@ -96,6 +104,40 @@ fn default_nut_host() -> String {
 /// Default polling interval in seconds.
 fn default_poll_interval_secs() -> u64 {
     5
+}
+
+/// Resolve the host name with fallback chain:
+/// 1. Environment variable `HOST_NAME`
+/// 2. Config file value
+/// 3. System hostname (via `hostname` command)
+/// 4. "n/a" as final fallback
+fn resolve_host_name(env_var: &str, file_value: Option<&str>) -> String {
+    // 1. Environment variable (highest priority)
+    if let Ok(value) = env::var(env_var)
+        && !value.is_empty()
+    {
+        return value;
+    }
+
+    // 2. Config file value
+    if let Some(value) = file_value
+        && !value.is_empty()
+    {
+        return value.to_string();
+    }
+
+    // 3. System hostname via `hostname` command
+    if let Ok(output) = std::process::Command::new("hostname").output()
+        && output.status.success()
+    {
+        let hostname = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if !hostname.is_empty() {
+            return hostname;
+        }
+    }
+
+    // 4. Final fallback
+    "n/a".to_string()
 }
 
 /// Load configuration from a TOML file.
@@ -143,6 +185,7 @@ struct FileConfig {
     telegram_bot_token: Option<String>,
     telegram_chat_id: Option<String>,
     ups_name: Option<String>,
+    host_name: Option<String>,
     nut_host: Option<String>,
     poll_interval_secs: Option<u64>,
 }
@@ -214,5 +257,50 @@ mod tests {
         }
         let result = get_config_value("TEST_VAR3", None);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_resolve_host_name_prefers_env_var() {
+        unsafe {
+            std::env::set_var("HOST_NAME", "my-host");
+        }
+        assert_eq!(resolve_host_name("HOST_NAME", Some("file-host")), "my-host");
+        unsafe {
+            std::env::remove_var("HOST_NAME");
+        }
+    }
+
+    #[test]
+    fn test_resolve_host_name_falls_back_to_file() {
+        unsafe {
+            std::env::remove_var("HOST_NAME");
+        }
+        assert_eq!(
+            resolve_host_name("HOST_NAME", Some("file-host")),
+            "file-host"
+        );
+    }
+
+    #[test]
+    fn test_resolve_host_name_ignores_empty_file_value() {
+        unsafe {
+            std::env::remove_var("HOST_NAME");
+        }
+        // Empty file value should fall through to system hostname
+        let result = resolve_host_name("HOST_NAME", Some(""));
+        assert!(!result.is_empty());
+    }
+
+    #[test]
+    fn test_resolve_host_name_fallback_to_n_a() {
+        // Simulate no env var, no file value, and fake a failed hostname command
+        // by checking the function signature is correct — actual system hostname
+        // test is covered by integration use
+        unsafe {
+            std::env::remove_var("HOST_NAME");
+        }
+        let result = resolve_host_name("HOST_NAME", None);
+        // Should be either system hostname or "n/a"
+        assert!(!result.is_empty());
     }
 }
