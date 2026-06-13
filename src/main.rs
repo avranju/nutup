@@ -12,6 +12,7 @@
 //! - `TELEGRAM_BOT_TOKEN` — Bot token from @BotFather
 //! - `TELEGRAM_CHAT_ID`   — Target chat ID (numeric or `@channelname`)
 //! - `UPS_NAME`           — UPS device name as registered in NUT (e.g. `karch`)
+//! - `HOST_NAME`          — Hostname identifier for multi-machine setups (default: system hostname)
 //! - `NUT_HOST`           — NUT server host:port (default: 127.0.0.1:3493)
 //!
 //! ## Config File Example (config.toml)
@@ -19,6 +20,7 @@
 //! telegram_bot_token = "123456789:ABCdefGhIjKlMnOpQrStUvWxYz"
 //! telegram_chat_id = "-1001234567890"
 //! ups_name = "karch"
+//! host_name = "office-pc"
 //! nut_host = "127.0.0.1:3493"
 //! ```
 

@@ -61,6 +61,7 @@ telegram_chat_id = "-1001234567890"
 ups_name = "karch"
 
 # Optional (with defaults)
+host_name = "office-pc"        # auto-detected from system hostname if omitted
 nut_host = "127.0.0.1:3493"
 poll_interval_secs = 5
 ```
@@ -79,6 +80,7 @@ Create `/etc/default/nutup`:
 TELEGRAM_BOT_TOKEN=123456789:ABCdefGhIjKlMnOpQrStUvWxYz
 TELEGRAM_CHAT_ID=-1001234567890
 UPS_NAME=karch
+HOST_NAME=office-pc            # optional — auto-detected from system if omitted
 NUT_HOST=127.0.0.1:3493
 POLL_INTERVAL_SECS=5
 ```
@@ -97,6 +99,7 @@ POLL_INTERVAL_SECS=5
 
 | Option | Env Var | Config Key | Default | Description |
 |---|---|---|---|---|
+| `HOST_NAME` | `HOST_NAME` | `host_name` | System hostname | Hostname identifier for distinguishing between multiple machines |
 | `NUT_HOST` | `NUT_HOST` | `nut_host` | `127.0.0.1:3493` | NUT server host:port |
 | `POLL_INTERVAL_SECS` | `POLL_INTERVAL_SECS` | `poll_interval_secs` | `5` | Polling interval in seconds |
 
@@ -135,6 +138,7 @@ Create `/etc/default/nutup`:
 TELEGRAM_BOT_TOKEN=123456789:ABCdefGhIjKlMnOpQrStUvWxYz
 TELEGRAM_CHAT_ID=-1001234567890
 UPS_NAME=karch
+HOST_NAME=office-pc           # optional — defaults to system hostname
 NUT_HOST=127.0.0.1:3493       # optional — defaults to 127.0.0.1:3493
 POLL_INTERVAL_SECS=5          # optional — defaults to 5
 ```
@@ -183,6 +187,7 @@ sudo journalctl -u nutup --follow
 ```
 🚨 *Power Lost*
 
+Host: `office-pc`
 UPS: `karch`
 Status: `OB`
 The UPS is now running on battery.
@@ -194,6 +199,7 @@ The UPS is now running on battery.
 ```
 ✅ *Power Restored*
 
+Host: `office-pc`
 UPS: `karch`
 Status: `OL`
 Mains power has been restored.
@@ -206,6 +212,7 @@ The UPS is back on line.
 🟢 *Initial Status Report*
 
 Daemon started. Current UPS state:
+Host: `office-pc`
 UPS: `karch`
 Status: `OLFB`
 Mains power is present — UPS is on line.
